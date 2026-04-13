@@ -30,6 +30,10 @@ pub struct RepositoryAnalysis {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExclusionReason {
     ExcludedDir,
+    ExcludedFile,
+    ExtensionFiltered,
+    EnvFile,
+    GeneratedOutput,
     GitIgnored,
     Hidden,
     GitDirectory,
@@ -43,6 +47,10 @@ impl ExclusionReason {
     pub fn label(&self) -> &'static str {
         match self {
             Self::ExcludedDir => "excluded_dir",
+            Self::ExcludedFile => "excluded_file",
+            Self::ExtensionFiltered => "extension_filtered",
+            Self::EnvFile => "env_file",
+            Self::GeneratedOutput => "generated_output",
             Self::GitIgnored => "gitignored",
             Self::Hidden => "hidden",
             Self::GitDirectory => "git",

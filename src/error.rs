@@ -10,6 +10,9 @@ use std::path::PathBuf;
 pub enum AppError {
     InvalidTarget(PathBuf),
     InvalidExcludeDir(PathBuf),
+    InvalidExcludeFile(PathBuf),
+    InvalidExtensions(String),
+    JsonSerialize(serde_json::Error),
     ReadDirectory {
         path: PathBuf,
         source: std::io::Error,
@@ -38,6 +41,22 @@ impl Display for AppError {
                     "exclude dir must be a relative directory path: {}",
                     path.display()
                 )
+            }
+            Self::InvalidExcludeFile(path) => {
+                write!(
+                    f,
+                    "exclude file must be a relative file path: {}",
+                    path.display()
+                )
+            }
+            Self::InvalidExtensions(value) => {
+                write!(
+                    f,
+                    "extensions must be a comma-separated list of non-empty values: {value}"
+                )
+            }
+            Self::JsonSerialize(source) => {
+                write!(f, "failed to serialize json output: {source}")
             }
             Self::ReadDirectory { path, source } => {
                 write!(f, "failed to read directory {}: {source}", path.display())

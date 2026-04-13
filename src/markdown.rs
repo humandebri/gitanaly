@@ -45,14 +45,15 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
         lines.push(String::new());
     } else {
         for file in &analysis.included_files {
+            let fence = code_fence_for(&file.content);
             lines.push(format!("## {}", file.relative_path));
             lines.push(String::new());
-            lines.push(format!("```{}", file.language));
+            lines.push(format!("{fence}{}", file.language));
             lines.push(file.content.clone());
             if !file.content.ends_with('\n') {
                 lines.push(String::new());
             }
-            lines.push("```".to_string());
+            lines.push(fence);
             lines.push(String::new());
         }
     }
@@ -73,6 +74,22 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
 
     lines.push(String::new());
     lines.join("\n")
+}
+
+fn code_fence_for(content: &str) -> String {
+    let mut max_run = 0_usize;
+    let mut current_run = 0_usize;
+
+    for ch in content.chars() {
+        if ch == '`' {
+            current_run += 1;
+            max_run = max_run.max(current_run);
+        } else {
+            current_run = 0;
+        }
+    }
+
+    "`".repeat(max_run.max(2) + 1)
 }
 
 #[cfg(test)]
@@ -123,5 +140,24 @@ mod tests {
         assert!(markdown.contains("## src/main.rs"));
         assert!(markdown.contains("```rust"));
         assert!(markdown.contains("- `secret.bin` (binary)"));
+    }
+
+    #[test]
+    fn uses_longer_fence_when_content_contains_backticks() {
+        let analysis = RepositoryAnalysis {
+            root: PathBuf::from("/tmp/example"),
+            generated_at: Local::now(),
+            included_files: vec![IncludedFile {
+                relative_path: "README.md".to_string(),
+                language: "markdown",
+                content: "```\nbody\n```\n".to_string(),
+            }],
+            excluded_files: Vec::new(),
+        };
+
+        let markdown = render_markdown(&analysis);
+
+        assert!(markdown.contains("````markdown"));
+        assert!(markdown.contains("\n````\n\n## Excluded Files"));
     }
 }
