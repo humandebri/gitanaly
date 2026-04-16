@@ -2,7 +2,16 @@
 // どこで: 解析結果をMarkdownへ整形する層。
 // 何を: サマリ、目次、本文、除外一覧を順序固定で出力する。
 // なぜ: 表示フォーマットを走査ロジックから独立させるため。
+use std::collections::BTreeMap;
+
 use crate::model::RepositoryAnalysis;
+
+#[derive(Debug, Default)]
+struct TreeNode {
+    children: BTreeMap<String, TreeNode>,
+    is_dir: bool,
+    token_count: usize,
+}
 
 pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
     let mut lines = Vec::new();
@@ -21,22 +30,20 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
         analysis.excluded_files.len()
     ));
     lines.push(format!(
+        "- Estimated Tokens: {}",
+        total_estimated_tokens(analysis)
+    ));
+    lines.push(format!(
         "- Generated At: {}",
         analysis.generated_at.to_rfc3339()
     ));
     lines.push(String::new());
-    lines.push("## Table of Contents".to_string());
+
+    lines.push("## Repository Structure".to_string());
+    lines.push(String::new());
+    lines.extend(render_structure_tree(analysis));
     lines.push(String::new());
 
-    if analysis.included_files.is_empty() {
-        lines.push("- (empty)".to_string());
-    } else {
-        for file in &analysis.included_files {
-            lines.push(format!("- `{}`", file.relative_path));
-        }
-    }
-
-    lines.push(String::new());
     lines.push("## Files".to_string());
     lines.push(String::new());
 
@@ -45,15 +52,27 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
         lines.push(String::new());
     } else {
         for file in &analysis.included_files {
-            let fence = code_fence_for(&file.content);
             lines.push(format!("## {}", file.relative_path));
             lines.push(String::new());
-            lines.push(format!("{fence}{}", file.language));
-            lines.push(file.content.clone());
-            if !file.content.ends_with('\n') {
-                lines.push(String::new());
+            lines.push(format!("/{}:", file.relative_path));
+            lines.push(
+                "--------------------------------------------------------------------------------"
+                    .to_string(),
+            );
+
+            if file.content.is_empty() {
+                lines.push("(empty file)".to_string());
+            } else {
+                for (idx, content_line) in file.content.lines().enumerate() {
+                    lines.push(format!("{:>4} | {}", idx + 1, content_line));
+                }
+
+                if file.content.ends_with('\n') {
+                    lines.push(format!("{:>4} | ", file.content.lines().count() + 1));
+                }
             }
-            lines.push(fence);
+
+            lines.push(String::new());
             lines.push(String::new());
         }
     }
@@ -76,20 +95,90 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
     lines.join("\n")
 }
 
-fn code_fence_for(content: &str) -> String {
-    let mut max_run = 0_usize;
-    let mut current_run = 0_usize;
+fn total_estimated_tokens(analysis: &RepositoryAnalysis) -> usize {
+    analysis
+        .included_files
+        .iter()
+        .map(|file| estimate_tokens(&file.content))
+        .sum()
+}
 
-    for ch in content.chars() {
-        if ch == '`' {
-            current_run += 1;
-            max_run = max_run.max(current_run);
-        } else {
-            current_run = 0;
-        }
+fn estimate_tokens(content: &str) -> usize {
+    content.chars().count().div_ceil(4)
+}
+
+fn render_structure_tree(analysis: &RepositoryAnalysis) -> Vec<String> {
+    if analysis.included_files.is_empty() {
+        return vec!["(empty)".to_string()];
     }
 
-    "`".repeat(max_run.max(2) + 1)
+    let mut root = TreeNode::default();
+    for file in &analysis.included_files {
+        insert_file(
+            &mut root,
+            &file.relative_path,
+            estimate_tokens(&file.content),
+        );
+    }
+
+    let mut lines = Vec::new();
+    let child_count = root.children.len();
+
+    for (index, (name, child)) in root.children.iter().enumerate() {
+        let is_last = index + 1 == child_count;
+        render_tree_node(name, child, "", is_last, &mut lines);
+    }
+
+    lines
+}
+
+fn insert_file(root: &mut TreeNode, path: &str, tokens: usize) {
+    let mut current = root;
+    current.token_count += tokens;
+
+    let mut segments = path.split('/').peekable();
+    while let Some(segment) = segments.next() {
+        let is_last = segments.peek().is_none();
+        current = current.children.entry(segment.to_string()).or_default();
+        current.token_count += tokens;
+        if !is_last {
+            current.is_dir = true;
+        }
+    }
+}
+
+fn render_tree_node(
+    name: &str,
+    node: &TreeNode,
+    prefix: &str,
+    is_last: bool,
+    lines: &mut Vec<String>,
+) {
+    let branch = if is_last { "└── " } else { "├── " };
+    let mut line = format!("{prefix}{branch}{name}");
+
+    if node.is_dir {
+        line.push('/');
+        line.push_str(&format!(" ({} tokens)", node.token_count));
+    }
+
+    lines.push(line);
+
+    if node.children.is_empty() {
+        return;
+    }
+
+    let next_prefix = if is_last {
+        format!("{prefix}    ")
+    } else {
+        format!("{prefix}│   ")
+    };
+
+    let child_count = node.children.len();
+    for (index, (child_name, child_node)) in node.children.iter().enumerate() {
+        let child_is_last = index + 1 == child_count;
+        render_tree_node(child_name, child_node, &next_prefix, child_is_last, lines);
+    }
 }
 
 #[cfg(test)]
@@ -113,8 +202,8 @@ mod tests {
         let markdown = render_markdown(&analysis);
 
         assert!(markdown.contains("## Summary"));
-        assert!(markdown.contains("## Table of Contents"));
-        assert!(markdown.contains("- (empty)"));
+        assert!(markdown.contains("## Repository Structure"));
+        assert!(markdown.contains("(empty)"));
         assert!(markdown.contains("_No included files._"));
         assert!(markdown.contains("- (none)"));
     }
@@ -137,27 +226,30 @@ mod tests {
 
         let markdown = render_markdown(&analysis);
 
-        assert!(markdown.contains("## src/main.rs"));
-        assert!(markdown.contains("```rust"));
+        assert!(
+            markdown.contains("├── src/ (4 tokens)") || markdown.contains("└── src/ (4 tokens)")
+        );
+        assert!(markdown.contains("/src/main.rs:"));
+        assert!(markdown.contains("   1 | fn main() {}"));
         assert!(markdown.contains("- `secret.bin` (binary)"));
     }
 
     #[test]
-    fn uses_longer_fence_when_content_contains_backticks() {
+    fn renders_explicit_marker_for_empty_file() {
         let analysis = RepositoryAnalysis {
             root: PathBuf::from("/tmp/example"),
             generated_at: Local::now(),
             included_files: vec![IncludedFile {
                 relative_path: "README.md".to_string(),
                 language: "markdown",
-                content: "```\nbody\n```\n".to_string(),
+                content: String::new(),
             }],
             excluded_files: Vec::new(),
         };
 
         let markdown = render_markdown(&analysis);
 
-        assert!(markdown.contains("````markdown"));
-        assert!(markdown.contains("\n````\n\n## Excluded Files"));
+        assert!(markdown.contains("/README.md:"));
+        assert!(markdown.contains("(empty file)"));
     }
 }

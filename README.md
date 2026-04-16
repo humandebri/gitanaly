@@ -86,8 +86,8 @@ cargo run -- build . -o repo_dump.md
 ## 出力仕様
 
 - 先頭に Summary を出す
-- そのあと Table of Contents を出す
-- 本文は `## relative/path` ごとに fenced code block で並べる
+- そのあと Repository Structure を tree 形式で出す（ディレクトリには推定トークン数を表示）
+- 本文は `/relative/path:` セクションで行番号つきテキストとして並べる
 - 末尾に Excluded Files を出し、除外理由を付ける
 
 除外理由の例:
