@@ -148,7 +148,12 @@ fn build_honors_exclude_file_and_exclude_file_from() {
     assert!(status.success());
 
     let output = fs::read_to_string(dir.path().join("repo_dump.md")).expect("dump");
-    assert!(output.contains("## frontend/src/keep.rs"));
-    assert!(!output.contains("## frontend/src/drop.rs"));
+    assert!(output.contains("## Repository Structure"));
+    assert!(output.contains("```text"));
+    assert!(output.contains("frontend/"));
+    assert!(output.contains("src/"));
+    assert!(output.contains("### frontend/src/keep.rs"));
+    assert!(output.contains("1 | keep"));
+    assert!(!output.contains("### frontend/src/drop.rs"));
     assert!(output.contains("- `frontend/src/drop.rs` (excluded_file)"));
 }

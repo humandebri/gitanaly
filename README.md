@@ -86,8 +86,10 @@ cargo run -- build . -o repo_dump.md
 ## 出力仕様
 
 - 先頭に Summary を出す
-- そのあと Table of Contents を出す
-- 本文は `## relative/path` ごとに fenced code block で並べる
+- Summary には `Estimated Tokens` を出す
+- そのあと Repository Structure を fenced code block 内の tree 形式で出す（ディレクトリには推定トークン数を表示）
+- 本文は `### relative/path` ごとの fenced code block で並べ、内部は行番号つきテキストにする
+- 末尾改行だけで存在しない EOF 行は追加しない
 - 末尾に Excluded Files を出し、除外理由を付ける
 
 除外理由の例:
@@ -157,6 +159,7 @@ cargo run -- build . -o repo_dump.md
 - まず `list` で対象と除外理由を確認してから `build` するのが安全です
 - 機械処理やAI連携には `gitanaly list . --format json` が使えます
 - トークン量を減らしたい場合は `--exclude-dir` を積極的に使ってください
+- `Estimated Tokens` は本文だけでなく、Summary・tree・見出し・除外一覧を含むダンプ全体の概算です
 - 現在は UTF-8 テキストのみ本文に入り、binary は除外一覧に載ります
 - `.env` 系は安全のため常に除外されます
 - Markdown本文に ````` を含むファイルでも、出力の fenced code block が壊れないようにしています
