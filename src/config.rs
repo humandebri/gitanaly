@@ -3,6 +3,7 @@
 // 何を: 出力ファイル名や言語推定テーブルを提供する。
 // なぜ: マジックナンバーや散在する文字列を避けるため。
 pub const DEFAULT_OUTPUT_FILE: &str = "repo_dump.md";
+pub const ESTIMATED_TOKEN_CHARS_PER_TOKEN: usize = 4;
 pub const GITIGNORE_FILE_NAME: &str = ".gitignore";
 pub const GIT_DIRECTORY_NAME: &str = ".git";
 

@@ -34,9 +34,10 @@ fn build_and_list_share_the_same_included_set() {
         .collect();
 
     assert_eq!(listed_paths, vec!["alpha.txt", "beta.txt"]);
-    assert!(markdown.contains("## alpha.txt"));
-    assert!(markdown.contains("## beta.txt"));
-    assert!(!markdown.contains("## ignored.txt"));
+    assert!(markdown.contains("### alpha.txt"));
+    assert!(markdown.contains("### beta.txt"));
+    assert!(!markdown.contains("### ignored.txt"));
+    assert!(markdown.contains("## Repository Structure"));
 }
 
 #[test]
@@ -81,7 +82,7 @@ fn build_excludes_generated_output_inside_target_directory() {
 
     let output = fs::read_to_string(dir.path().join("repo_dump.md")).expect("output");
     assert!(output.contains("- `repo_dump.md` (generated_output)"));
-    assert!(!output.contains("## repo_dump.md"));
+    assert!(!output.contains("### repo_dump.md"));
 }
 
 #[test]
@@ -126,7 +127,7 @@ fn build_excludes_nested_generated_output_inside_target_directory() {
 
     let output = fs::read_to_string(dir.path().join("nested/out.md")).expect("output");
     assert!(output.contains("- `nested/out.md` (generated_output)"));
-    assert!(!output.contains("## nested/out.md"));
+    assert!(!output.contains("### nested/out.md"));
 }
 
 #[cfg(unix)]
@@ -180,5 +181,5 @@ fn build_excludes_generated_output_when_absolute_output_uses_symlinked_cwd() {
 
     let output = fs::read_to_string(real_repo.join("repo_dump.md")).expect("output");
     assert!(output.contains("- `repo_dump.md` (generated_output)"));
-    assert!(!output.contains("## repo_dump.md"));
+    assert!(!output.contains("### repo_dump.md"));
 }

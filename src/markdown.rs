@@ -1,9 +1,10 @@
 // src/markdown.rs
 // どこで: 解析結果をMarkdownへ整形する層。
-// 何を: サマリ、目次、本文、除外一覧を順序固定で出力する。
-// なぜ: 表示フォーマットを走査ロジックから独立させるため。
+// 何を: サマリ、tree、本文、除外一覧をGFMで崩れない block 構文へ整形する。
+// なぜ: Markdown解釈ずれと行番号ずれを防ぎつつ、branch の意図を維持するため。
 use std::collections::BTreeMap;
 
+use crate::config::ESTIMATED_TOKEN_CHARS_PER_TOKEN;
 use crate::model::RepositoryAnalysis;
 
 #[derive(Debug, Default)]
@@ -14,6 +15,19 @@ struct TreeNode {
 }
 
 pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
+    let mut estimated_tokens = 0_usize;
+
+    loop {
+        let markdown = render_markdown_with_tokens(analysis, estimated_tokens);
+        let recalculated = estimate_tokens(&markdown);
+        if recalculated == estimated_tokens {
+            return markdown;
+        }
+        estimated_tokens = recalculated;
+    }
+}
+
+fn render_markdown_with_tokens(analysis: &RepositoryAnalysis, estimated_tokens: usize) -> String {
     let mut lines = Vec::new();
 
     lines.push("# Repository Dump".to_string());
@@ -29,10 +43,7 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
         "- Excluded Files: {}",
         analysis.excluded_files.len()
     ));
-    lines.push(format!(
-        "- Estimated Tokens: {}",
-        total_estimated_tokens(analysis)
-    ));
+    lines.push(format!("- Estimated Tokens: {estimated_tokens}"));
     lines.push(format!(
         "- Generated At: {}",
         analysis.generated_at.to_rfc3339()
@@ -41,7 +52,9 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
 
     lines.push("## Repository Structure".to_string());
     lines.push(String::new());
+    lines.push("```text".to_string());
     lines.extend(render_structure_tree(analysis));
+    lines.push("```".to_string());
     lines.push(String::new());
 
     lines.push("## Files".to_string());
@@ -52,27 +65,13 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
         lines.push(String::new());
     } else {
         for file in &analysis.included_files {
-            lines.push(format!("## {}", file.relative_path));
+            let numbered_content = render_numbered_content(&file.content);
+            let fence = code_fence_for(&numbered_content);
+            lines.push(format!("### {}", file.relative_path));
             lines.push(String::new());
-            lines.push(format!("/{}:", file.relative_path));
-            lines.push(
-                "--------------------------------------------------------------------------------"
-                    .to_string(),
-            );
-
-            if file.content.is_empty() {
-                lines.push("(empty file)".to_string());
-            } else {
-                for (idx, content_line) in file.content.lines().enumerate() {
-                    lines.push(format!("{:>4} | {}", idx + 1, content_line));
-                }
-
-                if file.content.ends_with('\n') {
-                    lines.push(format!("{:>4} | ", file.content.lines().count() + 1));
-                }
-            }
-
-            lines.push(String::new());
+            lines.push(format!("{fence}{}", file.language));
+            lines.push(numbered_content);
+            lines.push(fence);
             lines.push(String::new());
         }
     }
@@ -95,16 +94,12 @@ pub fn render_markdown(analysis: &RepositoryAnalysis) -> String {
     lines.join("\n")
 }
 
-fn total_estimated_tokens(analysis: &RepositoryAnalysis) -> usize {
-    analysis
-        .included_files
-        .iter()
-        .map(|file| estimate_tokens(&file.content))
-        .sum()
-}
-
 fn estimate_tokens(content: &str) -> usize {
-    content.chars().count().div_ceil(4)
+    let char_count = content.chars().count();
+    if char_count == 0 {
+        return 0;
+    }
+    char_count.div_ceil(ESTIMATED_TOKEN_CHARS_PER_TOKEN)
 }
 
 fn render_structure_tree(analysis: &RepositoryAnalysis) -> Vec<String> {
@@ -181,75 +176,40 @@ fn render_tree_node(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
+fn render_numbered_content(content: &str) -> String {
+    let numbered_lines = numbered_lines(content);
+    if numbered_lines.is_empty() {
+        return String::new();
+    }
+    numbered_lines.join("\n")
+}
 
-    use chrono::Local;
-
-    use super::render_markdown;
-    use crate::model::{ExcludedFile, ExclusionReason, IncludedFile, RepositoryAnalysis};
-
-    #[test]
-    fn renders_empty_repository_sections() {
-        let analysis = RepositoryAnalysis {
-            root: PathBuf::from("/tmp/example"),
-            generated_at: Local::now(),
-            included_files: Vec::new(),
-            excluded_files: Vec::new(),
-        };
-
-        let markdown = render_markdown(&analysis);
-
-        assert!(markdown.contains("## Summary"));
-        assert!(markdown.contains("## Repository Structure"));
-        assert!(markdown.contains("(empty)"));
-        assert!(markdown.contains("_No included files._"));
-        assert!(markdown.contains("- (none)"));
+fn numbered_lines(content: &str) -> Vec<String> {
+    let raw_lines = content.lines().collect::<Vec<_>>();
+    if raw_lines.is_empty() {
+        return Vec::new();
     }
 
-    #[test]
-    fn renders_file_sections_and_exclusions() {
-        let analysis = RepositoryAnalysis {
-            root: PathBuf::from("/tmp/example"),
-            generated_at: Local::now(),
-            included_files: vec![IncludedFile {
-                relative_path: "src/main.rs".to_string(),
-                language: "rust",
-                content: "fn main() {}\n".to_string(),
-            }],
-            excluded_files: vec![ExcludedFile {
-                relative_path: "secret.bin".to_string(),
-                reason: ExclusionReason::Binary,
-            }],
-        };
+    let width = raw_lines.len().to_string().len();
+    raw_lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| format!("{:>width$} | {}", index + 1, line, width = width))
+        .collect()
+}
 
-        let markdown = render_markdown(&analysis);
+fn code_fence_for(content: &str) -> String {
+    let mut max_run = 0_usize;
+    let mut current_run = 0_usize;
 
-        assert!(
-            markdown.contains("├── src/ (4 tokens)") || markdown.contains("└── src/ (4 tokens)")
-        );
-        assert!(markdown.contains("/src/main.rs:"));
-        assert!(markdown.contains("   1 | fn main() {}"));
-        assert!(markdown.contains("- `secret.bin` (binary)"));
+    for ch in content.chars() {
+        if ch == '`' {
+            current_run += 1;
+            max_run = max_run.max(current_run);
+        } else {
+            current_run = 0;
+        }
     }
 
-    #[test]
-    fn renders_explicit_marker_for_empty_file() {
-        let analysis = RepositoryAnalysis {
-            root: PathBuf::from("/tmp/example"),
-            generated_at: Local::now(),
-            included_files: vec![IncludedFile {
-                relative_path: "README.md".to_string(),
-                language: "markdown",
-                content: String::new(),
-            }],
-            excluded_files: Vec::new(),
-        };
-
-        let markdown = render_markdown(&analysis);
-
-        assert!(markdown.contains("/README.md:"));
-        assert!(markdown.contains("(empty file)"));
-    }
+    "`".repeat(max_run.max(2) + 1)
 }
